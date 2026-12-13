@@ -57,8 +57,9 @@ function logRowsList() {
 function syncDerived() {
   S.logRows = logRowsList();
   S.catchCount = Object.values(S.log).reduce((a, b) => a + b, 0);
-  const base = S.logRows.reduce((a, r) => a + r.sp.value * r.n, 0);
-  S.catchValue = Math.round(base * (S.owned.cooler ? 1.25 : 1));
+  const mult = S.owned.cooler ? 1.25 : 1;
+  // per-row rounding, identical to the log/sell panels: rows always sum to total
+  S.catchValue = S.logRows.reduce((a, r) => a + Math.round(r.sp.value * r.n * mult), 0);
 }
 
 function setStatus(text, color = '#A8FFF2') { S.status = text; S.statusColor = color; }
@@ -94,13 +95,30 @@ function burst(x, y, color, n, speed) {
 }
 
 function pickBiter() {
-  // nearest fish to the lure, with rare fish favoured by prismatic bait
+  // Depth decides who can bite: a shallow lure never draws abyss giants, no
+  // matter the bait. Within the lure's depth band the nearest fish wins;
+  // prismatic bait only nudges rare fish closer, and legendary/mythic fish
+  // stay reluctant (score penalty) so the 1,200 goal takes a real day.
+  const hookDepthU = clamp((S.hook.depthY - (SURFACE + 40)) / (SEABED - SURFACE - 80), 0, 1);
   let best = null, bestScore = 1e9;
   for (const f of S.fish) {
     if (f.state !== 'swim') continue;
+    const [d0, d1] = f.sp.depth;
+    if (hookDepthU < d0 - 0.06 || hookDepthU > d1 + 0.10) continue;
     const d = Math.hypot(f.x - S.hook.x, (f.y - S.hook.depthY) * 1.4);
-    let score = d - (S.owned.bait ? f.sp.value * 0.55 : f.sp.value * 0.12);
+    let score = d - (S.owned.bait ? f.sp.value * 0.08 : f.sp.value * 0.02);
+    if (f.sp.value >= 300) score += S.owned.bait ? 300 : 460;
+    else if (f.sp.value >= 140) score += S.owned.bait ? 90 : 170;
     if (score < bestScore) { bestScore = score; best = f; }
+  }
+  if (!best) {
+    // giants already caught / out of band: a mid-depth fish rises to the lure
+    // instead of a dead 9-second wait — but never a legendary/mythic one.
+    for (const f of S.fish) {
+      if (f.state !== 'swim' || f.sp.value >= 300) continue;
+      const d = Math.hypot(f.x - S.hook.x, (f.y - S.hook.depthY) * 1.4);
+      if (d < bestScore) { bestScore = d; best = f; }
+    }
   }
   return best;
 }
@@ -153,7 +171,10 @@ function landCatch() {
   S.hooked = null; S.ring = null;
   // the caught fish leaves the bay; a fresh one drifts in
   S.fish = S.fish.filter(x => x !== f);
-  setTimeout(() => { if (S.state !== 'dayend') spawnOne(sp); }, 4000);
+  // a landed giant does not instantly respawn as itself — a common fish
+  // drifts in, so epic+ catches cannot be farmed back to back
+  const repl = sp.value >= 140 ? SPECIES[Math.floor(rand() * 5)] : sp;
+  setTimeout(() => { if (S.state !== 'dayend') spawnOne(repl); }, 4000);
   sfx.catchJingle(sp.value >= 85); sfx.splash();
   burst(640, SURFACE - 30, '#FFD166', 34, 200);
   burst(640, SURFACE - 30, '#72F6E5', 22, 150);
@@ -167,15 +188,22 @@ function spawnOne(sp) {
                 speed: 14 + rand() * 26, phase: rand() * 6.28, state: 'swim', biteT: 0 });
 }
 
+const shopLocked = () => !['idle', 'caught'].includes(S.state);
 function buyUpgrade(id) {
   const u = UPGRADES.find(x => x.id === id);
   if (!u || S.owned[id]) return;
+  if (shopLocked()) { sfx.deny(); toast(S.state === 'bite' ? 'Land the fish first!' : 'The shop waits for calm water'); return; }
   if (S.coins < u.price) { sfx.deny(); toast(`Need ◉ ${u.price} for ${u.name}`); return; }
   S.coins -= u.price; S.owned[id] = true; syncDerived();
   sfx.buy(); toast(`${u.name} installed!`);
   setStatus(`${u.name}: ${u.desc}.`);
 }
+function openSell() {
+  if (shopLocked()) { sfx.deny(); toast(S.state === 'bite' ? 'Land the fish first!' : 'The shop waits for calm water'); return; }
+  S.sellOpen = true;
+}
 function sellAll() {
+  if (shopLocked()) { S.sellOpen = false; return; }
   if (S.catchValue <= 0) { sfx.deny(); toast('Cooler is empty!'); return; }
   const total = S.catchValue;
   S.coins += total; S.log = {}; syncDerived();
@@ -207,11 +235,14 @@ function update(dt) {
   // fish swimming
   for (const f of S.fish) {
     if (f.state === 'hooked') {
-      // thrash on the line near the hook
-      f.x = lerp(f.x, S.hook.x + Math.sin(S.t * 9) * 26, dt * 6);
-      f.y = lerp(f.y, S.hook.y + 16 + Math.cos(S.t * 11) * 8, dt * 6);
-      f.dir = Math.sin(S.t * 9) > 0 ? 1 : -1;
-      if (rand() < dt * 8) S.bubbles.push({ x: f.x - 30, y: f.y, r: 2.5 + rand() * 3.5, v: 34 + rand() * 30 });
+      // thrash on the line with the lure in its MOUTH: the sprite's nose is
+      // at -L/2 facing left, so the body hangs right of the hook, head
+      // toward the rod — the line never spears the middle of the fish.
+      const L = 96 * f.sp.size;
+      f.dir = -1;
+      f.x = lerp(f.x, S.hook.x + L / 2 - 8 + Math.sin(S.t * 9) * 10, dt * 6);
+      f.y = lerp(f.y, S.hook.y + 6 + Math.cos(S.t * 11) * 7, dt * 6);
+      if (rand() < dt * 8) S.bubbles.push({ x: S.hook.x - 6, y: S.hook.y, r: 2.5 + rand() * 3.5, v: 34 + rand() * 30 });
       continue;
     }
     f.x += f.dir * f.speed * dt;
@@ -487,7 +518,7 @@ function releaseAction() {
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'Space') { e.preventDefault(); pressAction(); }
-  else if (e.code === 'KeyS' && S.state !== 'title') { unlockAudio(); S.sellOpen = !S.sellOpen; }
+  else if (e.code === 'KeyS' && S.state !== 'title') { unlockAudio(); if (S.sellOpen) S.sellOpen = false; else openSell(); }
   else if (e.code === 'KeyU') { /* shop is always on the dock */ toast('Tide Shop is on the right — click BUY!'); }
   else if (e.code === 'KeyM') { S.muted = toggleMute(); toast(S.muted ? 'Sound off' : 'Sound on'); }
   else if (e.code === 'KeyR' && S.state === 'dayend') { newDay(); S.state = 'idle'; }
@@ -514,7 +545,7 @@ canvas.addEventListener('pointerdown', (e) => {
   for (const b of S.buttons || []) if (hit(p, b)) {
     if (b.id === 'cast') { if (S.state === 'idle') startCastCharge(); return; }
     if (b.id === 'reel') { reelPress(); return; }
-    if (b.id === 'sell') { S.sellOpen = true; return; }
+    if (b.id === 'sell') { openSell(); return; }
     if (b.id === 'upgrade') { toast('Tide Shop is on the right — click a price!'); return; }
     if (b.id === 'start' || b.id === 'restart') { pressAction(); return; }
   }
@@ -544,7 +575,8 @@ function stageShot(name) {
     // Crown Tuna thrashing on the line, ring closing, log + shop + catch card full
     S.state = 'bite';
     const tuna = S.fish.find(f => f.sp.id === 'tuna') || S.fish[9];
-    tuna.sp = SPECIES[5]; tuna.x = 852; tuna.y = 408; tuna.dir = 1; tuna.state = 'hooked';
+    // mouth on the lure: nose at hook (812,386), body hanging right of it
+    tuna.sp = SPECIES[5]; tuna.x = 812 + 96 * SPECIES[5].size / 2 - 8; tuna.y = 392; tuna.dir = -1; tuna.state = 'hooked';
     for (const f of S.fish) {
       if (f === tuna) continue;
       if (f.sp.id === 'leviathan') { f.x = 1150; f.y = 622; f.homeY = 622; }

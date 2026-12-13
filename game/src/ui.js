@@ -99,22 +99,27 @@ export function drawTodayCard(ctx, s) {
 export function drawCatchLog(ctx, s, t) {
   const x = 14, y = 452, w = 282, h = 208;
   panel(ctx, x, y, w, h, '✦ CATCH LOG');
-  const rows = s.logRows; // [{sp, n}] most valuable first, max 5
+  const rows = s.logRows; // [{sp, n}] most valuable first — ALL species shown,
+  // so the visible rows always add up to Day's worth / TODAY'S CATCH.
   if (!rows.length) {
     ctx.fillStyle = '#E8C9A0'; ctx.font = `600 14px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillText('No catch yet — cast your line!', x + 18, y + 62);
   }
-  rows.slice(0, 5).forEach((r, i) => {
-    const ry = y + 52 + i * 29;
-    if (i % 2 === 0) { rr(ctx, x + 10, ry - 13, w - 20, 26, 7); ctx.fillStyle = 'rgba(255,233,201,0.08)'; ctx.fill(); }
-    drawFish(ctx, r.sp, x + 40, ry, 0.34, -1, t, i * 1.7);
+  const mult = s.owned.cooler ? 1.25 : 1;
+  const compact = rows.length > 5;
+  const rowH = compact ? 17.5 : 29;
+  const y0 = compact ? y + 45 : y + 52;
+  rows.forEach((r, i) => {
+    const ry = y0 + i * rowH;
+    if (i % 2 === 0) { rr(ctx, x + 10, ry - rowH / 2 + 1, w - 20, rowH - 2, 7); ctx.fillStyle = 'rgba(255,233,201,0.08)'; ctx.fill(); }
+    drawFish(ctx, r.sp, x + 40, ry, compact ? 0.24 : 0.34, -1, t, i * 1.7);
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = RARITY_COLOR[r.sp.rarity]; ctx.font = `700 12.5px ${FONT}`;
+    ctx.fillStyle = RARITY_COLOR[r.sp.rarity]; ctx.font = `700 ${compact ? 11.5 : 12.5}px ${FONT}`;
     ctx.fillText(r.sp.name, x + 74, ry);
-    ctx.fillStyle = '#FFE9C9'; ctx.font = `800 13.5px ${FONT}`; ctx.textAlign = 'right';
+    ctx.fillStyle = '#FFE9C9'; ctx.font = `800 ${compact ? 12 : 13.5}px ${FONT}`; ctx.textAlign = 'right';
     ctx.fillText(`×${r.n}`, x + w - 64, ry);
     ctx.fillStyle = '#FFD166';
-    ctx.fillText(`${r.sp.value * r.n}`, x + w - 18, ry);
+    ctx.fillText(`${Math.round(r.sp.value * r.n * mult)}`, x + w - 18, ry);
   });
   ctx.strokeStyle = 'rgba(244,214,160,0.4)'; ctx.lineWidth = 1.2;
   ctx.beginPath(); ctx.moveTo(x + 14, y + h - 32); ctx.lineTo(x + w - 14, y + h - 32); ctx.stroke();
@@ -128,7 +133,7 @@ export function drawCatchLog(ctx, s, t) {
 
 export const UPGRADES = [
   { id:'reel',   icon:'◎', name:'Calibrated Reel', desc:'Wider perfect zone', price:60 },
-  { id:'kevlar', icon:'≋', name:'Kevlar Line',     desc:'Tension drains slower', price:80 },
+  { id:'kevlar', icon:'≋', name:'Kevlar Line',     desc:'Tension rises slower', price:80 },
   { id:'bait',   icon:'◆', name:'Prismatic Bait',  desc:'Rare fish bite more', price:120 },
   { id:'cooler', icon:'▣', name:'Deep Cooler',     desc:'Catch worth +25%', price:150 },
   { id:'sonar',  icon:'◉', name:'Mini Sonar',      desc:'Reveals deep giants', price:100 },
@@ -151,6 +156,7 @@ export function drawShop(ctx, s) {
     ctx.strokeStyle = owned ? 'rgba(114,246,229,0.6)' : 'rgba(244,214,160,0.25)';
     ctx.lineWidth = 1.2; ctx.stroke();
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = owned ? '#72F6E5' : '#FFD166';
     ctx.font = `16px ${FONT}`; ctx.fillText(u.icon, x + 18, ry + 1);
     ctx.fillStyle = owned ? '#A8FFF2' : '#FFE9C9'; ctx.font = `800 13.5px ${FONT}`;
     ctx.fillText(u.name, x + 44, ry - 5);
@@ -182,8 +188,8 @@ export function drawButtons(ctx, s, t) {
   s.buttons = [];
   BUTTONS.forEach((b, i) => {
     const x = x0 + i * (bw + gap);
-    const active = (b.id === 'cast' && (s.state === 'idle' || s.state === 'charging'))
-      || (b.id === 'reel' && (s.state === 'bite' || s.state === 'reeling'));
+    const active = !s.sellOpen && ((b.id === 'cast' && (s.state === 'idle' || s.state === 'charging'))
+      || (b.id === 'reel' && (s.state === 'bite' || s.state === 'reeling')));
     const pulse = active ? 1 + Math.sin(t * 6) * 0.03 : 1;
     ctx.save(); ctx.translate(x + bw / 2, y + bh / 2); ctx.scale(pulse, pulse);
     ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
@@ -209,20 +215,23 @@ export function drawSellPanel(ctx, s, t) {
   const x = 390, y = 128, w = 500, h = 440;
   panel(ctx, x, y, w, h, '◉ SELL TODAY\'S CATCH');
   ctx.textBaseline = 'middle';
-  const rows = s.logRows.slice(0, 6);
+  const rows = s.logRows; // every species — rows always sum to TOTAL
+  const mult = s.owned.cooler ? 1.25 : 1;
+  const compact = rows.length > 6;
+  const rowH = compact ? 31 : 40;
   rows.forEach((r, i) => {
-    const ry = y + 68 + i * 40;
-    if (i % 2 === 0) { rr(ctx, x + 18, ry - 17, w - 36, 34, 8); ctx.fillStyle = 'rgba(255,233,201,0.08)'; ctx.fill(); }
-    drawFish(ctx, r.sp, x + 58, ry, 0.42, -1, t, i * 2.1);
+    const ry = y + (compact ? 60 : 68) + i * rowH;
+    if (i % 2 === 0) { rr(ctx, x + 18, ry - rowH / 2 + 2, w - 36, rowH - 4, 8); ctx.fillStyle = 'rgba(255,233,201,0.08)'; ctx.fill(); }
+    drawFish(ctx, r.sp, x + 58, ry, compact ? 0.34 : 0.42, -1, t, i * 2.1);
     ctx.textAlign = 'left';
-    ctx.fillStyle = RARITY_COLOR[r.sp.rarity]; ctx.font = `800 16px ${FONT}`;
-    ctx.fillText(r.sp.name, x + 104, ry - 7);
+    ctx.fillStyle = RARITY_COLOR[r.sp.rarity]; ctx.font = `800 ${compact ? 14.5 : 16}px ${FONT}`;
+    ctx.fillText(r.sp.name, x + 104, ry - (compact ? 6 : 7));
     ctx.fillStyle = '#D8B98F'; ctx.font = `600 12.5px ${FONT}`;
-    ctx.fillText(`${r.sp.rarity} · ◉ ${r.sp.value} each`, x + 104, ry + 10);
+    ctx.fillText(`${r.sp.rarity} · ◉ ${Math.round(r.sp.value * mult)} each${mult > 1 ? ' (cooler +25%)' : ''}`, x + 104, ry + (compact ? 8 : 10));
     ctx.fillStyle = '#FFE9C9'; ctx.font = `800 16px ${FONT}`; ctx.textAlign = 'right';
     ctx.fillText(`×${r.n}`, x + w - 110, ry);
     ctx.fillStyle = '#FFD166'; ctx.font = `900 17px ${FONT}`;
-    ctx.fillText(`◉ ${r.sp.value * r.n}`, x + w - 30, ry);
+    ctx.fillText(`◉ ${Math.round(r.sp.value * r.n * mult)}`, x + w - 30, ry);
   });
   if (!rows.length) {
     ctx.fillStyle = '#E8C9A0'; ctx.font = `700 16px ${FONT}`; ctx.textAlign = 'center';
