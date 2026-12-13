@@ -1,5 +1,9 @@
 # ABYSSAL TIDE — The Last Day at Lumina Bay
 
+[![make.fun · best-fishing-game-20261213-1200](https://make.fun/badge/best-fishing-game-20261213-1200.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
+[![rank](https://make.fun/badge/best-fishing-game-20261213-1200/hasannulhuda8/abyssal-tide/rank.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
+[![reward](https://make.fun/badge/best-fishing-game-20261213-1200/hasannulhuda8/abyssal-tide/reward.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
+
 A storybook coastal-diorama fishing game. One golden day at a bioluminescent
 bay: cast from the little pier, hook eight glowing species at different
 depths, win the timing-ring reel duel, fill the catch log, sell the day's
